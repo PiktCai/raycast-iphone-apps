@@ -1,0 +1,56 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "iphone-mirroring-apps",
+  "title": "iPhone Mirroring Apps",
+  "description": "Search and launch synced iPhone Mirroring apps from Raycast via macOS Spotlight bridge",
+  "icon": "mirroring-icon-balanced.png",
+  "author": "cilunga1024",
+  "categories": [
+    "Applications",
+    "System"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "commands": [
+    {
+      "name": "search-iphone-apps",
+      "title": "Search iPhone Apps",
+      "subtitle": "iPhone Mirroring",
+      "description": "Search iPhone apps synced for iPhone Mirroring and launch them via Spotlight",
+      "icon": "mirroring-icon-balanced.png",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "launchDelayMs",
+      "type": "textfield",
+      "required": false,
+      "title": "Spotlight Result Delay (ms)",
+      "description": "Wait time after pasting app name before verifying Spotlight results (default: 450)",
+      "default": "450",
+      "placeholder": "450"
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist",
+    "build:native": "bash native/build.sh",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.6.3",
+    "@raycast/utils": "^2.2.7"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.13.0",
+    "prettier": "^3.9.10",
+    "typescript": "^6.0.3"
+  }
+}

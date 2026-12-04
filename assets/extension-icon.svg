@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>iPhone Mirroring Apps</title>
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#343b49"/>
+      <stop offset="1" stop-color="#171c26"/>
+    </linearGradient>
+    <linearGradient id="phone" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffc170"/>
+      <stop offset="1" stop-color="#ff8965"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#case)"/>
+  <rect x="25.5" y="25.5" width="461" height="461" rx="110.5" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/>
+
+  <!-- Center the exposed desktop face beside the phone. -->
+  <path d="M221 320v40m-48 0h96" fill="none" stroke="#eeeef0" stroke-width="18" stroke-linecap="round"/>
+  <rect x="95" y="126" width="304" height="195" rx="29" fill="#1c212b" stroke="#eeeef0" stroke-width="18"/>
+  <g fill="#8b94a5">
+    <rect x="152" y="178" width="34" height="34" rx="9" fill="#ffac6f"/>
+    <rect x="200" y="178" width="34" height="34" rx="9"/>
+    <rect x="152" y="226" width="34" height="34" rx="9"/>
+    <rect x="200" y="226" width="34" height="34" rx="9"/>
+  </g>
+
+  <!-- The phone repeats the four app tiles on the desktop. -->
+  <rect x="299" y="186" width="139" height="221" rx="39" fill="#1b202a"/>
+  <rect x="310" y="197" width="117" height="199" rx="28" fill="url(#phone)"/>
+  <rect x="349" y="213" width="39" height="9" rx="4.5" fill="#452d2c"/>
+  <g fill="#6b413a">
+    <rect x="334" y="254" width="29" height="29" rx="7" fill="#fff0dd"/>
+    <rect x="374" y="254" width="29" height="29" rx="7"/>
+    <rect x="334" y="294" width="29" height="29" rx="7"/>
+    <rect x="374" y="294" width="29" height="29" rx="7"/>
+  </g>
+  <rect x="349" y="371" width="39" height="7" rx="3.5" fill="#6b413a"/>
+</svg>
