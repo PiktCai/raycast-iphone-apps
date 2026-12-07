@@ -36,3 +36,19 @@ precondition(isMetadataPermissionError(NSError(domain: NSCocoaErrorDomain, code:
 precondition(isMetadataPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))))
 precondition(!isMetadataPermissionError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))))
 print("App metadata checks passed")
+
+precondition(resolveGridResults([["MiHome.app", "iPhone"]], names: ["MiHome", "米家"]) == .target(0))
+precondition(resolveGridResults([["MiHome Pro.app", "iPhone"]], names: ["MiHome"]) == .absent)
+precondition(resolveGridResults([["Search App Store"]], names: ["MiHome"]) == .absent)
+
+let macMaps = ["地图.app"]
+let phoneGoogle = ["Google Maps.app", "iPhone"]
+let mapsNames = ["Maps", "地图"]
+precondition(resolveGridResults([macMaps, phoneGoogle], names: mapsNames) == .unmarked)
+precondition(resolveGridResults([macMaps, phoneGoogle], names: ["Google Maps"]) == .target(1))
+precondition(resolveGridResults([phoneGoogle, phoneGoogle], names: ["Google Maps"]) == .ambiguous)
+precondition(resolveGridResults([macMaps], names: ["Google Maps"]) == .absent)
+
+let directory: Set<String> = ["com.apple.Maps", "remote:com.google.Maps", "remote:com.autonavi.amap", "remote:com.apple.example"]
+precondition(spotlightMirrorBundleIDs(from: directory) == ["com.google.Maps", "com.autonavi.amap", "com.apple.example"])
+precondition(spotlightMirrorBundleIDs(from: []).isEmpty)

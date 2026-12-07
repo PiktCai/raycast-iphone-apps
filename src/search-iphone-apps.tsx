@@ -67,8 +67,7 @@ export default function Command() {
     await recordRecent(app.bundleId);
     await closeMainWindow({ clearRootSearch: true });
 
-    const targetApp = queryOverride ? { ...app, name: queryOverride } : app;
-    const result = await launchIPhoneApp(targetApp);
+    const result = await launchIPhoneApp(app, queryOverride);
     if (!result.ok) {
       await showHUD(result.message);
     }
@@ -122,6 +121,7 @@ export default function Command() {
     const icon = app.iconPath ? { source: app.iconPath } : { fileIcon: app.path };
     const keywords = Array.from(new Set([...app.searchNames, app.bundleId, ...app.bundleId.split(".")]));
 
+    const alternateQuery = app.searchNames.find((name) => name !== (app.spotlightName || app.name));
     return (
       <List.Item
         key={app.bundleId}
@@ -133,11 +133,11 @@ export default function Command() {
           <ActionPanel>
             <ActionPanel.Section>
               <Action title={t("Open in Spotlight")} icon={Icon.Play} onAction={() => handleLaunch(app)} />
-              {altName && (
+              {alternateQuery && (
                 <Action
                   title={t("Launch with Alternate Name")}
                   icon={Icon.Text}
-                  onAction={() => handleLaunch(app, altName)}
+                  onAction={() => handleLaunch(app, alternateQuery)}
                 />
               )}
               <Action
@@ -203,7 +203,7 @@ export default function Command() {
         <List.EmptyView
           icon={Icon.Mobile}
           title={t("No iPhone Mirroring Apps Found")}
-          description={t("Pair your iPhone with iPhone Mirroring first so macOS syncs its app placeholders.")}
+          description={t("Check that iPhone Mirroring is set up and Spotlight shows iPhone apps.")}
           actions={
             <ActionPanel>
               <Action title={t("Open iPhone Mirroring")} icon={Icon.Mobile} onAction={handleOpenMirroring} />

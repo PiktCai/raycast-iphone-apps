@@ -1,6 +1,7 @@
 export interface IPhoneAppInfo {
   bundleId: string;
   name: string;
+  spotlightName: string;
   shortName?: string | null;
   searchNames: string[];
   version: string;

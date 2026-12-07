@@ -8,6 +8,7 @@ import Foundation
 struct IPhoneAppInfo: Codable {
     let bundleId: String
     let name: String
+    let spotlightName: String
     let shortName: String?
     let searchNames: [String]
     let version: String
@@ -246,7 +247,29 @@ func listWithFolderAccess(iconDir: String?, bookmarkPath: String?) -> Int32 {
 
 // MARK: - List Command
 
+// Spotlight's Apps view uses the AppPrediction directory. It distinguishes local
+// bundle identifiers from the remote identities eligible for the app browser.
+func spotlightMirrorBundleIDs(from identifiers: Set<String>) -> Set<String> {
+    let prefix = "remote:"
+    return Set(identifiers.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil })
+}
+
+func spotlightMirrorBundleIDs() -> Set<String>? {
+    let framework = "/System/Library/PrivateFrameworks/AppPredictionClient.framework/AppPredictionClient"
+    let selector = NSSelectorFromString("appIdentifiers")
+    guard let handle = dlopen(framework, RTLD_LAZY) else { return nil }
+    defer { dlclose(handle) }
+    guard let directory = NSClassFromString("ATXAppDisplayIdentifiers") as? NSObject.Type,
+          directory.responds(to: selector),
+          let identifiers = directory.perform(selector)?.takeUnretainedValue() as? Set<String> else { return nil }
+    return spotlightMirrorBundleIDs(from: identifiers)
+}
+
 func listRemoteApps(iconDirPath: String?) -> Int32 {
+    guard let visibleIDs = spotlightMirrorBundleIDs() else {
+        fputs(localized("Could not read the Spotlight app directory.") + "\n", stderr)
+        return 1
+    }
     guard let lsAppRecordClass = NSClassFromString("LSApplicationRecord") as? NSObject.Type else {
         fputs(localized("Mirrored app records are unavailable") + "\n", stderr)
         return 1
@@ -268,6 +291,7 @@ func listRemoteApps(iconDirPath: String?) -> Int32 {
 
     while let obj = enumerator.nextObject() as? NSObject {
         guard let bundleId = obj.value(forKey: "bundleIdentifier") as? String,
+              visibleIDs.contains(bundleId),
               let url = obj.value(forKey: "URL") as? URL else {
             continue
         }
@@ -291,6 +315,7 @@ func listRemoteApps(iconDirPath: String?) -> Int32 {
         apps.append(IPhoneAppInfo(
             bundleId: bundleId,
             name: searchNames.first ?? bundleId,
+            spotlightName: [registeredName, localizedShortName, url.deletingPathExtension().lastPathComponent].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? bundleId,
             shortName: localizedShortName,
             searchNames: searchNames,
             version: metadata.version,
@@ -327,43 +352,45 @@ func axChildren(_ element: AXUIElement) -> [AXUIElement] {
     return (axCopyAttribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
 }
 
-func findSpotlightAppPID() -> pid_t? {
-    let candidates = ["com.apple.campo", "com.apple.Spotlight"]
-    for bundleId in candidates {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
-        if let app = running.first {
-            // Prefer one that currently has at least one AX window
-            let axApp = AXUIElementCreateApplication(app.processIdentifier)
-            if let windows = axCopyAttribute(axApp, kAXWindowsAttribute) as? [AXUIElement], !windows.isEmpty {
-                return app.processIdentifier
+struct SpotlightPanel {
+    let pid: pid_t
+    let window: AXUIElement
+    let field: AXUIElement
+}
+
+func searchField(in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+    guard depth < 12 else { return nil }
+    if axString(element, kAXIdentifierAttribute) == "SpotlightSearchField" { return element }
+    for child in axChildren(element) {
+        if let field = searchField(in: child, depth: depth + 1) { return field }
+    }
+    return nil
+}
+
+func spotlightPanel() -> SpotlightPanel? {
+    for id in ["com.apple.campo", "com.apple.Spotlight"] {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
+            let ax = AXUIElementCreateApplication(app.processIdentifier)
+            let windows = axCopyAttribute(ax, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            for window in windows {
+                if let field = searchField(in: window) {
+                    return SpotlightPanel(pid: app.processIdentifier, window: window, field: field)
+                }
             }
         }
     }
-    for bundleId in candidates {
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first {
-            return app.processIdentifier
-        }
-    }
     return nil
 }
 
-func findFirstTextField(in root: AXUIElement, depth: Int = 0) -> AXUIElement? {
-    if depth > 10 { return nil }
-    let role = axString(root, kAXRoleAttribute)
-    if role == kAXTextFieldRole {
-        return root
-    }
-    for child in axChildren(root) {
-        if let found = findFirstTextField(in: child, depth: depth + 1) {
-            return found
-        }
-    }
-    return nil
-}
-
-struct AXCandidate {
-    let element: AXUIElement
-    let score: Int
+func panelClosed(after panel: SpotlightPanel, timeout: TimeInterval) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+        let ax = AXUIElementCreateApplication(panel.pid)
+        if let windows = axCopyAttribute(ax, kAXWindowsAttribute) as? [AXUIElement],
+           !windows.contains(where: { CFEqual($0, panel.window) }) { return true }
+        Thread.sleep(forTimeInterval: 0.06)
+    } while Date() < deadline
+    return false
 }
 
 func collectText(in element: AXUIElement, depth: Int = 0) -> [String] {
@@ -380,77 +407,34 @@ func collectText(in element: AXUIElement, depth: Int = 0) -> [String] {
     return texts
 }
 
-func findBestAppResult(in root: AXUIElement, targetNames: [String], depth: Int = 0) -> AXCandidate? {
-    if depth > 12 { return nil }
-    let role = axString(root, kAXRoleAttribute) ?? ""
-    let lowerTargets = targetNames.map { $0.lowercased() }
-
-    if role == kAXButtonRole || role == kAXRowRole || role == kAXCellRole || role == "AXGroup" || role == kAXStaticTextRole {
-        let ownTexts = [
-            axString(root, kAXTitleAttribute),
-            axString(root, kAXDescriptionAttribute),
-            axString(root, kAXValueAttribute),
-            axString(root, kAXHelpAttribute),
-            axString(root, kAXIdentifierAttribute),
-            axString(root, "AXLabel")
-        ].compactMap { $0 }.filter { !$0.isEmpty }
-
-        let allTexts = collectText(in: root)
-        let joinedLower = allTexts.joined(separator: " | ").lowercased()
-        let ownLower = ownTexts.map { $0.lowercased() }
-
-        // Exclude "App Store" / web-search fallback rows unless the user actually picked App Store
-        let targetingAppStore = lowerTargets.contains("app store")
-        if !targetingAppStore && (joinedLower.contains("app store") || joinedLower.contains("search web") || joinedLower.contains("搜索网页")) {
-            return nil
-        }
-
-        let exactMatch = lowerTargets.contains { target in
-            ownLower.contains(target) || allTexts.contains(where: { $0.lowercased() == target })
-        }
-        let prefixMatch = !exactMatch && lowerTargets.contains { target in
-            allTexts.contains(where: { $0.lowercased().hasPrefix(target) })
-        }
-
-        if exactMatch || prefixMatch {
-            var score = exactMatch ? 100 : 50
-            if joinedLower.contains("iphone") || joinedLower.contains("mirroring") || joinedLower.contains("镜像") {
-                score += 200
-            }
-            if role == kAXButtonRole || role == kAXRowRole || role == kAXCellRole {
-                score += 20
-            }
-            if role == "AXGroup" {
-                score -= 10
-            }
-            if role == kAXStaticTextRole {
-                score -= 20
-            }
-            return AXCandidate(element: root, score: score)
-        }
-    }
-
-    var best: AXCandidate?
-    for child in axChildren(root) {
-        if let cand = findBestAppResult(in: child, targetNames: targetNames, depth: depth + 1) {
-            if best == nil || cand.score > best!.score {
-                best = cand
-            }
-        }
-    }
-    return best
+enum GridMatch: Equatable {
+    case absent, unmarked, ambiguous, target(Int)
 }
 
-func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = []) {
-    let source = CGEventSource(stateID: .hidSystemState)
-    if let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
-        down.flags = flags
-        down.post(tap: .cghidEventTap)
+func resolveGridResults(_ results: [[String]], names: [String]) -> GridMatch {
+    let targets = Set(names.map { $0.lowercased() })
+    var match: Int?
+    var unmarked = false
+    for (index, texts) in results.enumerated() {
+        let labels = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        guard labels.contains(where: { targets.contains($0) || ($0.hasSuffix(".app") && targets.contains(String($0.dropLast(4)))) }) else { continue }
+        guard labels.contains(where: { $0.contains("iphone") && !$0.hasSuffix(".app") && !targets.contains($0) }) else {
+            unmarked = true
+            continue
+        }
+        if match != nil { return .ambiguous }
+        match = index
     }
-    if let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
-        up.flags = flags
-        up.post(tap: .cghidEventTap)
+    return match.map(GridMatch.target) ?? (unmarked ? .unmarked : .absent)
+}
+
+func gridResults(in element: AXUIElement, depth: Int = 0) -> [(AXUIElement, [String])] {
+    guard depth < 16 else { return [] }
+    if axString(element, kAXRoleAttribute) == kAXCellRole {
+        let texts = collectText(in: element)
+        return texts.contains(where: { $0.hasPrefix("Identifier:GridCell,") }) ? [(element, texts)] : []
     }
+    return axChildren(element).flatMap { gridResults(in: $0, depth: depth + 1) }
 }
 
 func emitLaunchResult(_ result: LaunchResult, exitCode: Int32) -> Int32 {
@@ -496,7 +480,7 @@ func openSpotlightApps() -> (ok: Bool, errorMessage: String?) {
         openError = error
         sema.signal()
     }
-    _ = sema.wait(timeout: .now() + 3.0)
+    guard sema.wait(timeout: .now() + 3.0) == .success else { return (false, localized("Could not open Spotlight")) }
     if let openError {
         return (false, openError.localizedDescription)
     }
@@ -531,89 +515,95 @@ func launchViaSpotlight(primaryName: String, altNames: [String], delayMs: Int) -
         )
     }
 
-    // Wait for Spotlight window & search field to appear
-    var spotlightWindow: AXUIElement?
-    var textField: AXUIElement?
-    let waitDeadline = Date().addingTimeInterval(2.0)
+    var panel = spotlightPanel()
+    let waitDeadline = Date().addingTimeInterval(3)
+    while panel == nil && Date() < waitDeadline {
+        Thread.sleep(forTimeInterval: 0.05)
+        panel = spotlightPanel()
+    }
 
-    while Date() < waitDeadline {
-        if let pid = findSpotlightAppPID() {
-            let axApp = AXUIElementCreateApplication(pid)
-            if let windows = axCopyAttribute(axApp, kAXWindowsAttribute) as? [AXUIElement], let win = windows.first {
-                spotlightWindow = win
-                if let tf = findFirstTextField(in: win) {
-                    textField = tf
-                    break
+    var sawUnmarked = false
+    var sawAmbiguous = false
+    if let panel {
+        let field = panel.field
+        let window = panel.window
+        var seen = Set<String>()
+        let names = ([primaryName] + altNames).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+        var lastQuery: String?
+        var launched = false
+        defer {
+            // Only dismiss the failed search if the user still has our query in this panel.
+            if !launched, let query = lastQuery,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == panel.pid,
+               axString(field, kAXValueAttribute) == query,
+               let close = axCopyAttribute(window, kAXCloseButtonAttribute),
+               CFGetTypeID(close) == AXUIElementGetTypeID() {
+                if AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString) == .success {
+                    _ = panelClosed(after: panel, timeout: 0.8)
                 }
             }
         }
-        Thread.sleep(forTimeInterval: 0.025)
-    }
-
-    if let tf = textField {
-        AXUIElementSetAttributeValue(tf, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    } else {
-        // Fallback: Cmd+F often focuses the search bar in Spotlight Apps view
-        Thread.sleep(forTimeInterval: 0.15)
-    }
-
-    // Save previous clipboard string, paste query cleanly (supports Chinese & English), then restore
-    let pb = NSPasteboard.general
-    let previousString = pb.string(forType: .string)
-    pb.clearContents()
-    pb.setString(primaryName, forType: .string)
-    let ourChangeCount = pb.changeCount
-
-    // Cmd+A then Cmd+V
-    postKey(0x00, flags: .maskCommand) // A
-    Thread.sleep(forTimeInterval: 0.03)
-    postKey(0x09, flags: .maskCommand) // V
-
-    // Wait for Spotlight search results to settle
-    let settleSeconds = max(0.18, Double(delayMs) / 1000.0)
-    Thread.sleep(forTimeInterval: settleSeconds)
-
-    // Restore clipboard if nothing else modified it
-    if pb.changeCount == ourChangeCount, let previousString {
-        pb.clearContents()
-        pb.setString(previousString, forType: .string)
-    }
-
-    // Verify in Spotlight's AX tree before pressing Return so we never open App Store or the wrong app
-    var candidateNames = [primaryName] + altNames
-    var seen = Set<String>()
-    candidateNames = candidateNames.filter { !$0.isEmpty && seen.insert($0).inserted }
-
-    if let win = spotlightWindow {
-        let matchDeadline = Date().addingTimeInterval(0.9)
-        var bestMatch: AXCandidate?
-        while Date() < matchDeadline {
-            if let cand = findBestAppResult(in: win, targetNames: candidateNames) {
-                bestMatch = cand
-                if cand.score >= 250 {
-                    break
+        var queries = Array(names.prefix(3))
+        var attempted = Set<String>()
+        queryLoop: while !queries.isEmpty && attempted.count < 3 {
+            let query = queries.removeFirst()
+            guard attempted.insert(query.lowercased()).inserted else { continue }
+            guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, query as CFString) == .success else { break }
+            lastQuery = query
+            Thread.sleep(forTimeInterval: max(0.18, Double(delayMs) / 1000))
+            let deadline = Date().addingTimeInterval(1.5)
+            repeat {
+                guard axString(field, kAXValueAttribute) == query else {
+                    Thread.sleep(forTimeInterval: 0.05)
+                    continue
                 }
-            }
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-
-        if let match = bestMatch {
-            let pressErr = AXUIElementPerformAction(match.element, kAXPressAction as CFString)
-            if pressErr == .success {
-                return emitLaunchResult(
-                    LaunchResult(ok: true, error: nil, message: "Launched via Spotlight AX match", method: "ax_press_match"),
-                    exitCode: 0
-                )
-            }
-            // Element matched in AX tree but doesn't support AXPress directly; safe to press Return
-            postKey(0x24)
-            return emitLaunchResult(
-                LaunchResult(ok: true, error: nil, message: "Verified match and triggered Return", method: "ax_verified_return"),
-                exitCode: 0
-            )
+                let cells = gridResults(in: window)
+                let match = resolveGridResults(cells.map { $0.1 }, names: names)
+                if match == .unmarked { sawUnmarked = true }
+                if match == .ambiguous { sawAmbiguous = true }
+                if case let .target(index) = match {
+                    let cell = cells[index].0
+                    // Search again with the observed full app name if a broader alias left another result selected.
+                    if axCopyAttribute(cell, kAXSelectedAttribute) as? Bool != true,
+                       let label = cells[index].1.first(where: { $0.lowercased().hasSuffix(".app") }),
+                       let exact = names.first(where: { $0.caseInsensitiveCompare(String(label.dropLast(4))) == .orderedSame }),
+                       !attempted.contains(exact.lowercased()), attempted.count < 3 {
+                        queries.insert(exact, at: 0)
+                        continue queryLoop
+                    }
+                    if AXUIElementPerformAction(cell, kAXPressAction as CFString) == .success,
+                       panelClosed(after: panel, timeout: 0.8) {
+                        launched = true
+                        return emitLaunchResult(LaunchResult(ok: true, error: nil, message: "Opened matching cell", method: "ax_press_match"), exitCode: 0)
+                    }
+                    // Spotlight exposes its selected grid cell as disabled on some versions.
+                    // Only send Return to Spotlight while this exact mirror result is selected.
+                    let refreshed = gridResults(in: window)
+                    if axString(field, kAXValueAttribute) == query,
+                       case let .target(i) = resolveGridResults(refreshed.map { $0.1 }, names: names),
+                       CFEqual(refreshed[i].0, cell),
+                       axCopyAttribute(cell, kAXSelectedAttribute) as? Bool == true,
+                       axCopyAttribute(field, kAXFocusedAttribute) as? Bool == true,
+                       let down = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: true),
+                       let up = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: false) {
+                        down.postToPid(panel.pid)
+                        up.postToPid(panel.pid)
+                        guard panelClosed(after: panel, timeout: 1.6) else {
+                            return emitLaunchResult(LaunchResult(ok: false, error: "PANEL_STILL_OPEN", message: localized("Spotlight stayed open after selecting the app."), method: nil), exitCode: 1)
+                        }
+                        launched = true
+                        return emitLaunchResult(LaunchResult(ok: true, error: nil, message: "Opened selected mirror result", method: "ax_selected_return"), exitCode: 0)
+                    }
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            } while Date() < deadline
         }
     }
 
+    if sawAmbiguous || sawUnmarked {
+        let reason = sawAmbiguous ? "Multiple iPhone apps match. Open the app in iPhone Mirroring." : "Spotlight did not list an iPhone version of this app. Open it in iPhone Mirroring."
+        return emitLaunchResult(LaunchResult(ok: false, error: sawAmbiguous ? "AMBIGUOUS_MATCH" : "NO_MIRROR_RESULT", message: localized(reason), method: nil), exitCode: 1)
+    }
     return emitLaunchResult(
         LaunchResult(
             ok: false,

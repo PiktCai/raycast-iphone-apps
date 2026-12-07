@@ -70,21 +70,24 @@ export async function checkAccessibilityTrusted(): Promise<boolean> {
   }
 }
 
-export async function launchIPhoneApp(app: IPhoneAppInfo): Promise<LaunchResult> {
+export async function launchIPhoneApp(
+  app: IPhoneAppInfo,
+  query = app.spotlightName || app.name,
+): Promise<LaunchResult> {
   const helperPath = getHelperPath();
   const prefs = getPreferenceValues<Preferences>();
   const delayMs = Number.parseInt(prefs.launchDelayMs ?? "450", 10);
   const validDelay = Number.isFinite(delayMs) && delayMs >= 150 ? delayMs : 450;
 
-  const args = ["launch", "--name", app.name, "--delay", String(validDelay)];
+  const args = ["launch", "--name", query, "--delay", String(validDelay)];
   for (const alt of app.searchNames) {
-    if (alt && alt !== app.name) {
+    if (alt && alt !== query) {
       args.push("--alt-name", alt);
     }
   }
 
   try {
-    const { stdout } = await execFileAsync(helperPath, args, { timeout: 10_000 });
+    const { stdout } = await execFileAsync(helperPath, args, { timeout: 16_000 + 3 * validDelay });
     return JSON.parse(stdout) as LaunchResult;
   } catch (err: unknown) {
     const execErr = err as { stdout?: string; stderr?: string; message?: string };

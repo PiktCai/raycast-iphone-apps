@@ -19,13 +19,17 @@
     "All iPhone Apps": "全部 iPhone App",
     "iPhone Apps": "iPhone App",
     "No iPhone Mirroring Apps Found": "未找到镜像 App",
-    "Pair your iPhone with iPhone Mirroring first so macOS syncs its app placeholders.": "请先打开 iPhone 镜像并完成配对，让 Mac 同步 App 列表。",
     "Refresh": "刷新",
     "Select {folder} to read mirrored app names.": "请选择 {folder} 以读取镜像 App 的名称。",
     "Spotlight could not match “{app}”. Launch canceled.": "聚焦搜索未匹配到「{app}」，已取消打开。",
     "Could not open Spotlight": "无法打开聚焦搜索",
     "Failed to execute helper": "无法运行原生助手",
-    "Mirrored app records are unavailable": "无法读取镜像 App 记录"
+    "Mirrored app records are unavailable": "无法读取镜像 App 记录",
+    "Spotlight stayed open after selecting the app.": "已选中镜像 App，但聚焦搜索没有响应打开操作。",
+    "Multiple iPhone apps match. Open the app in iPhone Mirroring.": "多个 iPhone App 同名，请在 iPhone 镜像中选择。",
+    "Spotlight did not list an iPhone version of this app. Open it in iPhone Mirroring.": "聚焦搜索没有列出这个 App 的 iPhone 版本，请在 iPhone 镜像中打开。",
+    "Could not read the Spotlight app directory.": "无法读取聚焦搜索的应用目录。",
+    "Check that iPhone Mirroring is set up and Spotlight shows iPhone apps.": "请确认已设置 iPhone 镜像，并且聚焦搜索中能看到 iPhone App。"
   },
   "zh-Hant": {
     "Accessibility Permission Required": "需要輔助使用權限",
@@ -47,12 +51,16 @@
     "All iPhone Apps": "所有 iPhone App",
     "iPhone Apps": "iPhone App",
     "No iPhone Mirroring Apps Found": "找不到鏡像 App",
-    "Pair your iPhone with iPhone Mirroring first so macOS syncs its app placeholders.": "請先打開 iPhone 鏡像輸出並完成配對，讓 Mac 同步 App 列表。",
     "Refresh": "重新整理",
     "Select {folder} to read mirrored app names.": "請選取 {folder} 以讀取鏡像 App 的名稱。",
     "Spotlight could not match “{app}”. Launch canceled.": "Spotlight 找不到「{app}」，已取消打開。",
     "Could not open Spotlight": "無法打開 Spotlight",
     "Failed to execute helper": "無法執行原生輔助程式",
-    "Mirrored app records are unavailable": "無法讀取鏡像 App 記錄"
+    "Mirrored app records are unavailable": "無法讀取鏡像 App 記錄",
+    "Spotlight stayed open after selecting the app.": "已選取鏡像 App，但 Spotlight 沒有回應打開動作。",
+    "Multiple iPhone apps match. Open the app in iPhone Mirroring.": "多個 iPhone App 同名，請在 iPhone 鏡像輸出中選取。",
+    "Spotlight did not list an iPhone version of this app. Open it in iPhone Mirroring.": "Spotlight 沒有列出此 App 的 iPhone 版本，請在 iPhone 鏡像輸出中打開。",
+    "Could not read the Spotlight app directory.": "無法讀取 Spotlight 的 App 目錄。",
+    "Check that iPhone Mirroring is set up and Spotlight shows iPhone apps.": "請確認已設定 iPhone 鏡像輸出，而且 Spotlight 中能看到 iPhone App。"
   }
 }

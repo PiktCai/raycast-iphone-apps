@@ -29,7 +29,7 @@
       "type": "textfield",
       "required": false,
       "title": "Spotlight Result Delay (ms)",
-      "description": "Wait time after pasting app name before verifying Spotlight results (default: 450)",
+      "description": "Wait time after setting the Spotlight search text before verifying Spotlight results (default: 450)",
       "default": "450",
       "placeholder": "450"
     }
