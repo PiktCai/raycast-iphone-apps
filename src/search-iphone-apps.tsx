@@ -15,7 +15,7 @@ import { usePromise } from "@raycast/utils";
 import { execFile } from "node:child_process";
 import { useEffect, useMemo, useState } from "react";
 import { promisify } from "node:util";
-import { checkAccessibilityTrusted, launchIPhoneApp, listIPhoneApps } from "./lib/helper";
+import { t, chooseMirrorFolder, checkAccessibilityTrusted, launchIPhoneApp, listIPhoneApps } from "./lib/helper";
 import { IPhoneAppInfo } from "./types";
 
 const execFileAsync = promisify(execFile);
@@ -52,10 +52,10 @@ export default function Command() {
     if (!trusted) {
       await showToast({
         style: Toast.Style.Failure,
-        title: "Accessibility Permission Required",
-        message: "Enable Accessibility for Raycast so it can drive Spotlight.",
+        title: t("Accessibility Permission Required"),
+        message: t("Enable Accessibility for Raycast so it can drive Spotlight."),
         primaryAction: {
-          title: "Open Accessibility Settings",
+          title: t("Open Accessibility Settings"),
           onAction: () => {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
           },
@@ -102,7 +102,7 @@ export default function Command() {
     if (error) {
       showToast({
         style: Toast.Style.Failure,
-        title: "Failed to load iPhone apps",
+        title: t("Failed to load iPhone apps"),
         message: error.message,
       });
     }
@@ -112,14 +112,8 @@ export default function Command() {
     if (!metadataAccessDenied) return;
     showToast({
       style: Toast.Style.Failure,
-      title: "Some iPhone App Names Are Unavailable",
-      message: "macOS denied Raycast access to app metadata. The list uses the names available to Launch Services.",
-      primaryAction: {
-        title: "Open Privacy & Security",
-        onAction: () => {
-          open("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension");
-        },
-      },
+      title: t("Some iPhone App Names Are Unavailable"),
+      message: t("Choose the mirror folder from the action menu to read localized names."),
     });
   }, [metadataAccessDenied]);
 
@@ -138,30 +132,49 @@ export default function Command() {
         actions={
           <ActionPanel>
             <ActionPanel.Section>
-              <Action title="Open in Spotlight" icon={Icon.Play} onAction={() => handleLaunch(app)} />
+              <Action title={t("Open in Spotlight")} icon={Icon.Play} onAction={() => handleLaunch(app)} />
               {altName && (
                 <Action
-                  title="Launch with Alternate Name"
+                  title={t("Launch with Alternate Name")}
                   icon={Icon.Text}
                   onAction={() => handleLaunch(app, altName)}
                 />
               )}
               <Action
-                title="Open iPhone Mirroring"
+                title={t("Open iPhone Mirroring")}
                 icon={Icon.Mobile}
                 shortcut={{ modifiers: ["cmd"], key: "m" }}
                 onAction={handleOpenMirroring}
               />
             </ActionPanel.Section>
             <ActionPanel.Section>
+              <Action
+                title={t("Choose Mirror Folder")}
+                icon={Icon.Folder}
+                onAction={async () => {
+                  try {
+                    if (await chooseMirrorFolder(app.path)) await revalidate();
+                  } catch (error) {
+                    await showToast({
+                      style: Toast.Style.Failure,
+                      title: t("Could not authorize the mirror folder"),
+                      message: String(error),
+                    });
+                  }
+                }}
+              />
               <Action.CopyToClipboard
-                title="Copy Bundle ID"
+                title={t("Copy Bundle ID")}
                 content={app.bundleId}
                 shortcut={{ modifiers: ["cmd"], key: "c" }}
               />
-              <Action.ShowInFinder path={app.path} shortcut={{ modifiers: ["cmd", "shift"], key: "f" }} />
+              <Action.ShowInFinder
+                title={t("Show in Finder")}
+                path={app.path}
+                shortcut={{ modifiers: ["cmd", "shift"], key: "f" }}
+              />
               <Action
-                title="Refresh iPhone Apps"
+                title={t("Refresh iPhone Apps")}
                 icon={Icon.ArrowClockwise}
                 shortcut={Keyboard.Shortcut.Common.Refresh}
                 onAction={() => revalidate()}
@@ -174,17 +187,14 @@ export default function Command() {
   }
 
   return (
-    <List
-      isLoading={isLoading}
-      searchBarPlaceholder="Search iPhone Mirroring apps (name, English/Chinese, bundle ID)..."
-    >
+    <List isLoading={isLoading} searchBarPlaceholder={t("Search by app name, alias, or bundle ID…")}>
       {recentApps.length > 0 && (
-        <List.Section title="Recent" subtitle={String(recentApps.length)}>
+        <List.Section title={t("Recent")} subtitle={String(recentApps.length)}>
           {recentApps.map(renderAppItem)}
         </List.Section>
       )}
       <List.Section
-        title={recentApps.length > 0 ? "All iPhone Apps" : "iPhone Apps"}
+        title={recentApps.length > 0 ? t("All iPhone Apps") : t("iPhone Apps")}
         subtitle={String(otherApps.length)}
       >
         {otherApps.map(renderAppItem)}
@@ -192,12 +202,12 @@ export default function Command() {
       {!isLoading && (apps?.length ?? 0) === 0 && (
         <List.EmptyView
           icon={Icon.Mobile}
-          title="No iPhone Mirroring Apps Found"
-          description="Pair your iPhone with iPhone Mirroring first so macOS syncs its app placeholders."
+          title={t("No iPhone Mirroring Apps Found")}
+          description={t("Pair your iPhone with iPhone Mirroring first so macOS syncs its app placeholders.")}
           actions={
             <ActionPanel>
-              <Action title="Open iPhone Mirroring" icon={Icon.Mobile} onAction={handleOpenMirroring} />
-              <Action title="Refresh" icon={Icon.ArrowClockwise} onAction={() => revalidate()} />
+              <Action title={t("Open iPhone Mirroring")} icon={Icon.Mobile} onAction={handleOpenMirroring} />
+              <Action title={t("Refresh")} icon={Icon.ArrowClockwise} onAction={() => revalidate()} />
             </ActionPanel>
           }
         />

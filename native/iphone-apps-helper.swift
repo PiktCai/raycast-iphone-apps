@@ -176,11 +176,79 @@ func renderIconIfNeeded(appPath: String, bundleId: String, version: String, icon
     return writePNGIcon(appPath: appPath, to: destURL, size: 128) ? destURL.path : nil
 }
 
+// The English source string is also the fallback for missing translations.
+let interfaceStrings: [String: String] = {
+    let file = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        .appendingPathComponent("localizations.json")
+    guard let data = try? Data(contentsOf: file),
+          let catalog = try? JSONDecoder().decode([String: [String: String]].self, from: data) else { return [:] }
+    let available = ["en"] + catalog.keys.sorted()
+    let language = Bundle.preferredLocalizations(from: available, forPreferences: Locale.preferredLanguages + ["en"]).first
+    return language.flatMap { catalog[$0] } ?? [:]
+}()
+
+func localized(_ english: String) -> String { interfaceStrings[english] ?? english }
+
+// MARK: - User-selected mirror folder
+
+func chooseMirrorFolder(appPath: String, bookmarkPath: String) throws {
+    let bundle = URL(fileURLWithPath: appPath)
+    let folder = bundle.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL
+    guard folder.lastPathComponent.hasPrefix("Placeholders-"), folder.pathExtension == "noindex" else {
+        throw CocoaError(.fileReadUnsupportedScheme)
+    }
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.activate(ignoringOtherApps: true)
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.directoryURL = folder
+    panel.prompt = localized("Choose Mirror Folder")
+    panel.message = localized("Select {folder} to read mirrored app names.").replacingOccurrences(of: "{folder}", with: folder.lastPathComponent)
+    guard panel.runModal() == .OK, let selected = panel.url else { return }
+    guard selected.standardizedFileURL.path == folder.path else {
+        throw NSError(domain: "MirrorFolder", code: 1, userInfo: [NSLocalizedDescriptionKey: panel.message ?? "Wrong folder"])
+    }
+    let active = selected.startAccessingSecurityScopedResource()
+    defer { if active { selected.stopAccessingSecurityScopedResource() } }
+    _ = try Data(contentsOf: bundle.appendingPathComponent("Info.plist"))
+    let data = try selected.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+    try data.write(to: URL(fileURLWithPath: bookmarkPath), options: .atomic)
+    print("saved")
+}
+
+func listWithFolderAccess(iconDir: String?, bookmarkPath: String?) -> Int32 {
+    var folder: URL?
+    var status = "no bookmark"
+    if let bookmarkPath, FileManager.default.fileExists(atPath: bookmarkPath) {
+        do {
+            let file = URL(fileURLWithPath: bookmarkPath)
+            var stale = false
+            let url = try URL(resolvingBookmarkData: Data(contentsOf: file), options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
+            if url.startAccessingSecurityScopedResource() {
+                folder = url
+                status = "scope active"
+                if stale {
+                    let renewed = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+                    try renewed.write(to: file, options: .atomic)
+                }
+            } else { status = "scope inactive" }
+        } catch {
+            let e = error as NSError
+            status = "bookmark error " + e.domain + " " + String(e.code)
+        }
+    }
+    defer { folder?.stopAccessingSecurityScopedResource() }
+    fputs(status + "\n", stderr)
+    return listRemoteApps(iconDirPath: iconDir)
+}
+
 // MARK: - List Command
 
 func listRemoteApps(iconDirPath: String?) -> Int32 {
     guard let lsAppRecordClass = NSClassFromString("LSApplicationRecord") as? NSObject.Type else {
-        fputs("Failed to resolve LSApplicationRecord\n", stderr)
+        fputs(localized("Mirrored app records are unavailable") + "\n", stderr)
         return 1
     }
 
@@ -188,7 +256,7 @@ func listRemoteApps(iconDirPath: String?) -> Int32 {
     guard lsAppRecordClass.responds(to: sel),
           let unmanagedEnum = lsAppRecordClass.perform(sel),
           let enumerator = unmanagedEnum.takeUnretainedValue() as? NSEnumerator else {
-        fputs("LSApplicationRecord.remotePlaceholderEnumerator is unavailable\n", stderr)
+        fputs(localized("Mirrored app records are unavailable") + "\n", stderr)
         return 1
     }
 
@@ -415,10 +483,10 @@ func resolveSpotlightAppURL() -> URL? {
 
 func openSpotlightApps() -> (ok: Bool, errorMessage: String?) {
     guard let url = URL(string: "spotlight://apps") else {
-        return (false, "Failed to build spotlight://apps URL")
+        return (false, localized("Could not open Spotlight"))
     }
     guard let appURL = resolveSpotlightAppURL() else {
-        return (false, "Could not locate Siri AI.app or Spotlight.app")
+        return (false, localized("Could not open Spotlight"))
     }
     let sema = DispatchSemaphore(value: 0)
     let config = NSWorkspace.OpenConfiguration()
@@ -443,7 +511,7 @@ func launchViaSpotlight(primaryName: String, altNames: [String], delayMs: Int) -
             LaunchResult(
                 ok: false,
                 error: "ACCESSIBILITY_REQUIRED",
-                message: "Please grant Accessibility permission to Raycast in System Settings > Privacy & Security > Accessibility.",
+                message: localized("Enable Accessibility for Raycast so it can drive Spotlight."),
                 method: nil
             ),
             exitCode: 2
@@ -456,7 +524,7 @@ func launchViaSpotlight(primaryName: String, altNames: [String], delayMs: Int) -
             LaunchResult(
                 ok: false,
                 error: "OPEN_SPOTLIGHT_FAILED",
-                message: openStatus.errorMessage ?? "Failed to open spotlight://apps",
+                message: openStatus.errorMessage ?? localized("Could not open Spotlight"),
                 method: nil
             ),
             exitCode: 1
@@ -550,7 +618,7 @@ func launchViaSpotlight(primaryName: String, altNames: [String], delayMs: Int) -
         LaunchResult(
             ok: false,
             error: "MATCH_NOT_VERIFIED",
-            message: "Spotlight 未匹配到「\(primaryName)」，已取消回车以防误开其他应用",
+            message: localized("Spotlight could not match “{app}”. Launch canceled.").replacingOccurrences(of: "{app}", with: primaryName),
             method: "ax_verify_failed"
         ),
         exitCode: 1
@@ -566,7 +634,12 @@ guard args.count >= 2 else {
 }
 
 let command = args[1]
-if command == "check-ax" {
+if command == "ui-strings" {
+    FileHandle.standardOutput.write(try JSONEncoder().encode(interfaceStrings))
+} else if command == "choose-folder", args.count == 4 {
+    do { try chooseMirrorFolder(appPath: args[2], bookmarkPath: args[3]) }
+    catch { fputs(error.localizedDescription + "\n", stderr); exit(1) }
+} else if command == "check-ax" {
     let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
     let options = [promptKey: true] as CFDictionary
     let trusted = AXIsProcessTrustedWithOptions(options)
@@ -581,17 +654,21 @@ if command == "check-ax" {
     )
     exit(ok ? 0 : 1)
 } else if command == "list" {
+    var bookmarkPath: String?
     var iconDir: String?
     var i = 2
     while i < args.count {
-        if args[i] == "--icon-dir", i + 1 < args.count {
+        if args[i] == "--bookmark", i + 1 < args.count {
+            bookmarkPath = args[i + 1]
+            i += 2
+        } else if args[i] == "--icon-dir", i + 1 < args.count {
             iconDir = args[i + 1]
             i += 2
         } else {
             i += 1
         }
     }
-    exit(listRemoteApps(iconDirPath: iconDir))
+    exit(listWithFolderAccess(iconDir: iconDir, bookmarkPath: bookmarkPath))
 } else if command == "launch" {
     var primaryName = ""
     var altNames: [String] = []

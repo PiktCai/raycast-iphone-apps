@@ -1,5 +1,5 @@
 import { environment, getPreferenceValues } from "@raycast/api";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -21,14 +21,39 @@ export function getHelperPath(): string {
   return helperPath;
 }
 
+type Message = keyof (typeof import("../../assets/localizations.json"))["zh-Hans"];
+let interfaceStrings: Partial<Record<Message, string>> | undefined;
+
+export function t(english: Message): string {
+  if (!interfaceStrings) {
+    try {
+      interfaceStrings = JSON.parse(execFileSync(getHelperPath(), ["ui-strings"], { encoding: "utf8", timeout: 2000 }));
+    } catch {
+      interfaceStrings = {};
+    }
+  }
+  return interfaceStrings?.[english] ?? english;
+}
+
 export function getIconCacheDir(): string {
   return path.join(environment.supportPath, "icons");
+}
+
+const bookmarkPath = path.join(environment.supportPath, "mirror-folder.bookmark");
+
+export async function chooseMirrorFolder(appPath: string) {
+  try {
+    const { stdout } = await execFileAsync(getHelperPath(), ["choose-folder", appPath, bookmarkPath]);
+    return stdout.trim() === "saved";
+  } catch (error) {
+    throw new Error((error as { stderr?: string }).stderr?.trim() || t("Could not authorize the mirror folder"));
+  }
 }
 
 export async function listIPhoneApps(): Promise<IPhoneAppInfo[]> {
   const helperPath = getHelperPath();
   const iconDir = getIconCacheDir();
-  const { stdout } = await execFileAsync(helperPath, ["list", "--icon-dir", iconDir], {
+  const { stdout } = await execFileAsync(helperPath, ["list", "--icon-dir", iconDir, "--bookmark", bookmarkPath], {
     maxBuffer: 10 * 1024 * 1024,
   });
   return JSON.parse(stdout) as IPhoneAppInfo[];
@@ -73,7 +98,7 @@ export async function launchIPhoneApp(app: IPhoneAppInfo): Promise<LaunchResult>
     return {
       ok: false,
       error: "EXEC_FAILED",
-      message: execErr.stderr || execErr.message || "Failed to execute helper",
+      message: execErr.stderr || execErr.message || t("Failed to execute helper"),
     };
   }
 }
